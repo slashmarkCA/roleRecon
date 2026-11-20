@@ -52,10 +52,13 @@ Keep `python manage.py run_job_worker` running in a second terminal; it claims q
 updates progress and saves per-employer results for the page to poll. Only one run may be
 queued or active at a time. Stopping the worker during a run marks that run failed.
 
-Temporary connection/time-out errors and HTTP 429/5xx responses are retried twice. Employer
-failures, empty lists, capped lists and detail-fetch failures appear as warnings or errors in
-the browser and console. Detailed diagnostics also go to the rotating, git-ignored
-`logs/roleRecon.log`; run summaries and safe error descriptions are stored in the database.
+Temporary connection/time-out errors and HTTP 429/5xx responses are retried twice. For HTTP 429,
+the worker honors a valid `Retry-After` header up to two minutes; if the server asks it to wait
+longer, it stops retrying that request rather than retrying early. Otherwise it uses short
+fallback backoff delays. Employer failures, empty lists, capped lists and detail-fetch failures
+appear as warnings or errors in the browser and console. Detailed diagnostics also go to the
+rotating, git-ignored `logs/roleRecon.log`; run summaries and safe error descriptions are stored
+in the database.
 If the worker loses its database connection, it logs the error and retries with a delay that
 caps at 30 seconds; a run interrupted by that loss is marked failed after the database returns.
 Database schema errors are not retried, so apply pending migrations before starting the app.

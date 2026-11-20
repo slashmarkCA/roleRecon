@@ -1,5 +1,7 @@
 import json
 import os
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from types import SimpleNamespace
 
 import django
@@ -15,7 +17,7 @@ from django.test import RequestFactory
 
 from jobs import views
 from jobs.management.commands import run_job_worker
-from jobs.run_service import _exception_summary, _request_with_retry
+from jobs.run_service import MAX_RETRY_AFTER, _exception_summary, _request_with_retry
 
 
 def test_exception_summary_does_not_expose_request_url():
@@ -38,6 +40,90 @@ def test_request_with_retry_retries_connection_errors(monkeypatch):
     assert _request_with_retry(request, "example list") == "ok"
     assert len(attempts) == 3
     assert delays == [1, 2]
+
+
+def test_request_with_retry_honors_retry_after_seconds_on_429(monkeypatch):
+    attempts = []
+    delays = []
+    response = requests.Response()
+    response.status_code = 429
+    response.headers["Retry-After"] = "17"
+    error = requests.HTTPError(response=response)
+
+    def request():
+        attempts.append(None)
+        if len(attempts) == 1:
+            raise error
+        return "ok"
+
+    monkeypatch.setattr("jobs.run_service.time.sleep", delays.append)
+
+    assert _request_with_retry(request, "example list") == "ok"
+    assert len(attempts) == 2
+    assert delays == [17]
+
+
+def test_request_with_retry_honors_retry_after_http_date(monkeypatch):
+    delays = []
+    response = requests.Response()
+    response.status_code = 429
+    retry_at = datetime.now(timezone.utc) + timedelta(seconds=30)
+    response.headers["Retry-After"] = format_datetime(retry_at, usegmt=True)
+    error = requests.HTTPError(response=response)
+    attempts = []
+
+    def request():
+        attempts.append(None)
+        if len(attempts) == 1:
+            raise error
+        return "ok"
+
+    monkeypatch.setattr("jobs.run_service.time.sleep", delays.append)
+
+    assert _request_with_retry(request, "example list") == "ok"
+    assert len(delays) == 1
+    assert 20 <= delays[0] <= 30
+
+
+def test_request_with_retry_falls_back_when_retry_after_is_invalid(monkeypatch):
+    delays = []
+    response = requests.Response()
+    response.status_code = 429
+    response.headers["Retry-After"] = "not-a-date"
+    error = requests.HTTPError(response=response)
+    attempts = []
+
+    def request():
+        attempts.append(None)
+        if len(attempts) == 1:
+            raise error
+        return "ok"
+
+    monkeypatch.setattr("jobs.run_service.time.sleep", delays.append)
+
+    assert _request_with_retry(request, "example list") == "ok"
+    assert len(attempts) == 2
+    assert delays == [1]
+
+
+def test_request_with_retry_does_not_retry_beyond_retry_after_limit(monkeypatch):
+    attempts = []
+    response = requests.Response()
+    response.status_code = 429
+    response.headers["Retry-After"] = str(MAX_RETRY_AFTER + 1)
+    error = requests.HTTPError(response=response)
+    monkeypatch.setattr(
+        "jobs.run_service.time.sleep",
+        lambda _seconds: pytest.fail("must not retry before Retry-After"),
+    )
+
+    def request():
+        attempts.append(None)
+        raise error
+
+    with pytest.raises(requests.HTTPError):
+        _request_with_retry(request, "example list")
+    assert len(attempts) == 1
 
 
 def test_request_with_retry_does_not_retry_client_errors(monkeypatch):

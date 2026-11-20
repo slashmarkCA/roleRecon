@@ -1,7 +1,8 @@
 import logging
 import time
 from collections import Counter
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
+from email.utils import parsedate_to_datetime
 
 import requests
 from django.db import transaction
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 DETAIL_FIELDS = ("description", "location", "work_mode", "employment_type", "salary_text", "posted_at")
 TITLE_REASONS = ("excluded employer", "excluded title keyword", "title has no include keyword")
 RETRY_DELAYS = (1, 2)
+MAX_RETRY_AFTER = 120
 TERMINAL_STATUSES = {
     ScrapeRun.Status.SUCCEEDED,
     ScrapeRun.Status.PARTIAL,
@@ -63,6 +65,26 @@ def _exception_summary(exc):
     return f"{type(exc).__name__}; see the local log for details"
 
 
+def _retry_after_delay(response):
+    """Parse Retry-After as delta seconds or an HTTP date."""
+    value = response.headers.get("Retry-After", "").strip()
+    if not value:
+        return None
+    try:
+        delay = int(value)
+    except ValueError:
+        delay = None
+    if delay is not None:
+        return delay if delay >= 0 else None
+    try:
+        retry_at = parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if retry_at.tzinfo is None:
+        retry_at = retry_at.replace(tzinfo=dt_timezone.utc)
+    return max(0.0, (retry_at - datetime.now(dt_timezone.utc)).total_seconds())
+
+
 def _request_with_retry(callback, description):
     for attempt in range(len(RETRY_DELAYS) + 1):
         try:
@@ -76,6 +98,17 @@ def _request_with_retry(callback, description):
             if not retryable or attempt == len(RETRY_DELAYS):
                 raise
             delay = RETRY_DELAYS[attempt]
+            if response is not None and response.status_code == 429:
+                retry_after = _retry_after_delay(response)
+                if retry_after is not None:
+                    if retry_after > MAX_RETRY_AFTER:
+                        logger.warning(
+                            "%s received Retry-After above the %s-second limit; not retrying",
+                            description,
+                            MAX_RETRY_AFTER,
+                        )
+                        raise
+                    delay = retry_after
             logger.warning("%s failed (%s); retrying in %s second(s)", description, type(exc).__name__, delay)
             time.sleep(delay)
 
