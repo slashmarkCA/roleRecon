@@ -44,6 +44,12 @@ credits per scrape; the adapter rejects a configuration above that limit before 
 requests. Keep the Employer inactive until you are ready to spend credits. The API key is read
 from the environment and must not be stored in Employer Options.
 
+Dayforce uses Playwright because its public job-search request is rejected when called directly
+outside the career board. Install the project requirements and Chromium with
+`pip install -r requirements.txt` and `playwright install chromium`. The adapter opens the
+public board in a fresh headless browser and reads its search response; it does not sign in or
+submit applications.
+
 1. Open the employer's career page and copy its URL. Find its platform in the adapter table in
    [architecture.md](architecture.md); the "Board URL looks like" column shows what to paste
    (for Workday, a link to a single job also works). If the platform is not in the table, see

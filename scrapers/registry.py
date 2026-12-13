@@ -23,6 +23,7 @@ ADAPTERS = {
     "rippling": ("Rippling", "scrapers.rippling"),
     "risepeople": ("Rise People", "scrapers.risepeople"),
     "lever": ("Lever", "scrapers.lever"),
+    "dayforce": ("Dayforce", "scrapers.dayforce"),
     "pulsecraft": ("PulseCraft custom careers page", "scrapers.pulsecraft"),
     "html": ("Plain HTML page", None),
     "browser": ("Browser-rendered page", None),

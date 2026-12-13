@@ -10,6 +10,7 @@ packaging==26.3
 pluggy==1.6.0
 psycopg==3.3.6
 psycopg-binary==3.3.6
+playwright==1.64.0
 Pygments==2.21.0
 pytest==9.1.1
 python-dotenv==1.2.4
